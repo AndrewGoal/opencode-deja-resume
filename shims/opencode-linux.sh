@@ -2,10 +2,9 @@
 # opencode CLI shim (Linux).
 #
 # `deja resume <session-id> --exec` runs `opencode -s <session-id>`, which this
-# shim sends to the OpenCode desktop app: it writes a resume request and, when
-# the app is not running, starts it. The deja-resume GUI plugin in
-# ~/.config/opencode/plugin/deja-resume reads the request and opens the
-# session's tab. Everything else falls back to the normal CLI.
+# shim sends to the OpenCode desktop app as an `opencode://session/<id>` deep
+# link; the app opens or focuses the session's tab itself. Everything else
+# falls back to the normal CLI.
 
 is_ses_id() {
   case "$1" in
@@ -16,32 +15,17 @@ is_ses_id() {
 
 resume_desktop() {
   sid="$1"
-  dir="${XDG_DATA_HOME:-$HOME/.local/share}/opencode"
-  mkdir -p "$dir" 2>/dev/null
-  now=$(( $(date +%s) * 1000 ))
-  tmp="$dir/deja-resume.json.tmp"
-  printf '{"session":"%s","time":%s}\n' "$sid" "$now" > "$tmp" && mv "$tmp" "$dir/deja-resume.json"
-  printf 'opencode -s %s\n' "$sid"
-
-  # If the app is already running, the plugin's main process picks up the
-  # request and focuses the window itself. Only start it when it is absent.
-  if ! pgrep -f "electron.*opencode-desktop" >/dev/null 2>&1; then
-    if command -v opencode-desktop >/dev/null 2>&1; then
-      app=opencode-desktop
-    elif [ -x /usr/bin/opencode-desktop ]; then
-      app=/usr/bin/opencode-desktop
-    else
-      rm -f "$dir/deja-resume.json"
-      return 1
-    fi
-    # Electron defaults to X11; on a Wayland session start it on Wayland so a
-    # launch from a non-graphical shell (SSH, cron, a script) still works.
-    if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
-      setsid -f "$app" --ozone-platform=wayland >/dev/null 2>&1
-    else
-      setsid -f "$app" >/dev/null 2>&1
-    fi
+  # The app handles session deep links itself (`opencode://session/<id>` on
+  # stable; `opencode-rune://` on dev): it opens or focuses the session tab,
+  # both when the app is already running and when the link starts it.
+  if command -v opencode-desktop >/dev/null 2>&1; then
+    app=opencode-desktop
+  elif [ -x /usr/bin/opencode-desktop ]; then
+    app=/usr/bin/opencode-desktop
+  else
+    return 1
   fi
+  setsid -f "$app" "opencode://session/$sid" >/dev/null 2>&1
   return 0
 }
 
@@ -64,8 +48,11 @@ if [ $# -gt 0 ]; then
   esac
 fi
 
-# Fallback: the normal CLI (mise resolves the user's chosen version).
+# Fallback: prefer the CLI bundled with the desktop app (same version as the
+# shared background service), then the user's mise-installed CLI.
 for c in \
+  "/usr/share/opencode/opencode-cli" \
+  "$HOME/.local/share/rune-opencode.stable/cli/"*/opencode-cli \
   "$HOME/.local/share/mise/shims/opencode" \
   "/usr/lib/opencode-desktop/opencode-cli"
 do

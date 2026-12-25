@@ -1,7 +1,7 @@
 {
   "name": "opencode-deja-resume",
-  "version": "0.1.0",
-  "description": "Open a specific session tab in the OpenCode desktop app, from deja resume or any CLI.",
+  "version": "0.2.0",
+  "description": "Open a specific session tab in the OpenCode desktop app from deja resume or any CLI, using the app's native session deep link.",
   "license": "MIT",
   "author": "AndrewGoal",
   "repository": {
@@ -10,19 +10,15 @@
   },
   "keywords": [
     "opencode",
-    "opencode-plugin",
     "deja",
     "resume",
     "session",
-    "electron"
+    "deep-link"
   ],
   "files": [
-    "gui-experimental.cjs",
     "shims",
+    "legacy",
     "README.md",
     "LICENSE"
-  ],
-  "exports": {
-    "./gui-experimental": "./gui-experimental.cjs"
-  }
+  ]
 }

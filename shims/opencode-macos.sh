@@ -1,11 +1,10 @@
 #!/bin/sh
-# opencode CLI shim.
+# opencode CLI shim (macOS).
 #
 # `deja resume <session-id> --exec` runs `opencode -s <session-id>`, which this
-# shim sends to the OpenCode desktop app: it writes a resume request and opens
-# (or focuses) the app. The deja-resume GUI plugin in
-# ~/.config/opencode/plugin/deja-resume reads the request and opens the
-# session's tab. Everything else falls back to the bundled TUI CLI.
+# shim sends to the OpenCode desktop app as an `opencode://session/<id>` deep
+# link; the app opens or focuses the session's tab itself. Everything else
+# falls back to the bundled TUI CLI.
 
 is_ses_id() {
   case "$1" in
@@ -16,16 +15,9 @@ is_ses_id() {
 
 resume_desktop() {
   sid="$1"
-  dir="${XDG_DATA_HOME:-$HOME/.local/share}/opencode"
-  mkdir -p "$dir" 2>/dev/null
-  now=$(( $(date +%s) * 1000 ))
-  tmp="$dir/deja-resume.json.tmp"
-  printf '{"session":"%s","time":%s}\n' "$sid" "$now" > "$tmp" && mv "$tmp" "$dir/deja-resume.json"
-  printf 'opencode -s %s\n' "$sid"
-  if /usr/bin/open -b ai.opencode.desktop >/dev/null 2>&1; then
+  if /usr/bin/open "opencode://session/$sid" >/dev/null 2>&1; then
     return 0
   fi
-  rm -f "$dir/deja-resume.json"
   return 1
 }
 

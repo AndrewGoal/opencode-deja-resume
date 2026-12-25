@@ -3,56 +3,32 @@
 Open a **specific session tab** in the [OpenCode](https://opencode.ai) desktop app
 from a terminal, a script, or [`deja resume`](https://github.com/vshulcz/deja-vu).
 
-The desktop app already remembers the last session it showed, but it has no
-session deep link and no `-s` / `--session` flag. This plugin adds the missing
-piece: an external process drops a small request file, the plugin's main process
-picks it up, and its window entry calls the official
-`ctx.tabs.open({ server, id }, { focus: true })` API.
+OpenCode Desktop supports session deep links natively:
+
+```
+opencode://session/<session-id>
+```
+
+This project provides a thin CLI shim so that `opencode -s <session-id>`—the
+command `deja resume <id> --exec` runs—hands the session to the desktop app
+instead of starting the terminal UI. No plugin or request file is needed.
 
 ```
 deja resume ses_xxx --exec
         │
         ▼
 opencode -s ses_xxx          (shim)
-        │  writes ~/.local/share/opencode/deja-resume.json
-        │  opens / focuses the desktop app
+        │  opens opencode://session/ses_xxx
         ▼
-deja-resume GUI plugin
-        │  ctx.tabs.open(..., { focus: true })
-        ▼
-OpenCode desktop → the session's tab is open and active
+OpenCode Desktop → opens or focuses the session's tab
 ```
 
 ## Requirements
 
-- OpenCode Desktop **2.3.0 or newer** (the `ctx.tabs` plugin API).
-- The plugin is configured in the **global** OpenCode config, because the
-  desktop app loads GUIs from the server it runs.
-
-## Install the plugin
-
-### From npm (recommended)
-
-```sh
-opencode plugin add opencode-deja-resume
-```
-
-### From GitHub
-
-```sh
-opencode plugin add github:AndrewGoal/opencode-deja-resume
-```
-
-### From a clone (local plugin, auto-discovered)
-
-```sh
-git clone https://github.com/AndrewGoal/opencode-deja-resume \
-  ~/.config/opencode/plugin/opencode-deja-resume
-```
-
-OpenCode discovers `~/.config/opencode/plugin/*` automatically. Restart the
-desktop app once, then check **Settings → Extensions → Plugins** for
-`opencode-deja-resume`.
+- OpenCode Desktop with native session deep-link support (`opencode://session/<id>`).
+  Verified on Linux with OpenCode Desktop 2.6.7.
+- On desktop versions that predate the deep link (the old Electron-based 2.3–2.5
+  builds), use the legacy plugin in [`legacy/`](legacy/README.md) instead.
 
 ## Install a shim
 
@@ -66,9 +42,11 @@ desktop app once, then check **Settings → Extensions → Plugins** for
 | Windows | `shims/opencode-windows.cmd` | a directory before your existing `opencode.exe` |
 
 ```sh
-# macOS / Linux
+# macOS
 sudo install -m 755 shims/opencode-macos.sh /usr/local/bin/opencode
-# Linux: use shims/opencode-linux.sh instead
+
+# Linux
+sudo install -m 755 shims/opencode-linux.sh /usr/local/bin/opencode
 ```
 
 On Linux with mise (or another version manager) activating its own `opencode`
@@ -80,6 +58,13 @@ directory does not survive:
 mkdir -p ~/.local/share/opencode-shim/bin
 ln -sf /usr/local/bin/opencode ~/.local/share/opencode-shim/bin/opencode
 echo 'export PATH="$HOME/.local/share/opencode-shim/bin:$PATH"' >> ~/.bashrc
+```
+
+Also replace the stale mise shim if mise installed an older `opencode`
+binary there:
+
+```sh
+ln -sf /usr/local/bin/opencode ~/.local/share/mise/shims/opencode
 ```
 
 Then open a new terminal or run `source ~/.bashrc`.
@@ -102,55 +87,54 @@ opencode ses_xxx
 ```
 
 The desktop app opens (or comes to the front) with that session's tab active.
-The shim also prints the exact `opencode -s <id>` line it received, so you can
-copy it for later or reproduce the resume without `deja`.
 
 > `deja resume ses_xxx` without `--exec` only prints the command. That is deja's
 > own behavior; add `--exec` to run it.
 
 ## How it works
 
-1. The shim writes a request to
-   `~/.local/share/opencode/deja-resume.json` (XDG-aware):
-   ```json
-   { "session": "ses_xxx", "time": 1795664256000 }
-   ```
-2. The plugin's **main** entry polls that file (desktop main process, Node
-   access) and finds the focused window.
-3. It calls `webContents.executeJavaScript` to run the window entry.
-4. The window entry calls
-   `ctx.tabs.open({ server: builtin.id, id: session }, { focus: true })` and
-   focuses the tab again after the app's own restore logic runs.
-5. The request is deleted. Requests older than two minutes are ignored, so a
-   request that could not be handled never fires much later.
+1. The shim sees `-s`, `--session`, `--session=`, or a bare `ses_*` session id.
+2. Linux launches `opencode-desktop "opencode://session/<id>"` detached; macOS
+   uses `open`; Windows uses the registered `opencode://` protocol handler.
+3. The desktop app opens the session from its own server, or the first other
+   listed server that has it, and focuses its tab.
+4. If the app was not running, the deep link starts it and opens the session.
 
-No network listener, no extra port, no patched app files. The request file is
-owned by the user and only opens a session the local server already knows.
+No plugin, no request file, no network listener, and no patched app files.
 
-## Compatibility
+## Migrating from the old plugin (0.1.x)
 
-- macOS: verified with OpenCode Desktop 2.4.2.
-- Linux: verified with OpenCode Desktop 2.3.0 on Hyprland/Wayland. The shim
-  starts the app with `--ozone-platform=wayland` on a Wayland session, so a
-  launch from SSH, a script, or a non-graphical shell also works.
-- Windows: verified at the plugin level with OpenCode Desktop 2.3.2; the shim
-  is included but Windows has more install layouts, so adjust the paths in
-  `shims/opencode-windows.cmd` if needed.
-
-## Uninstall
+OpenCode Desktop 2.6+ ignores legacy Electron `.cjs` plugins (it logs a warning
+on startup). Remove the old install before switching to the deep-link shim:
 
 ```sh
 opencode plugin remove opencode-deja-resume
-# local clone: remove ~/.config/opencode/plugin/opencode-deja-resume
-# and restore /usr/local/bin/opencode (or delete the Windows shim)
+# local clone/auto-discovery:
+rm -rf ~/.config/opencode/plugin/deja-resume
+rm -f ~/.local/share/opencode/deja-resume.json
 ```
+
+Then install the shim above.
+
+## Compatibility
+
+- Linux: verified with OpenCode Desktop 2.6.7 on Hyprland/Wayland.
+- macOS: updated to use the native deep link; not yet verified on 2.6.x.
+- Windows: updated to use the registered `opencode://` protocol handler; not yet
+  verified on 2.6.x.
+
+## Uninstall
+
+Restore your original `/usr/local/bin/opencode` (or remove the Windows shim).
+No plugin cleanup is required if you never installed the legacy plugin.
 
 ## Notes
 
-- The plugin only opens tabs on the desktop app's **own** (builtin) server.
-  That is the server `deja` indexes and the one `opencode -s` resumes.
-- If you use a different launcher, writing the request file directly is enough;
-  the shims are just convenience wrappers.
+- The old shim fallback used mise first, which could launch an outdated CLI
+  beside the desktop app's shared background service. The Linux shim now prefers
+  the desktop-bundled CLI before mise.
+- The session deep link scheme is `opencode://` on stable builds
+  (`opencode-rune://` on dev builds).
 - `deja` lives at <https://github.com/vshulcz/deja-vu>.
 
 ## License
